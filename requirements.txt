@@ -1,1 +1,7 @@
-boto3>=1.26.0
+# Runtime dependencies bundled into the Lambda deployment package.
+#
+# NOTE: AWS Lambda's python3.11 runtime ships with boto3/botocore pre-installed.
+# Listing boto3 here gives a known-good version for local dev (the same one tests
+# pass against). When SAM packages the function, you can comment this out to keep
+# the deployment zip smaller — the runtime version will be used.
+boto3==1.43.17

@@ -19,9 +19,13 @@ Client → API Gateway → Lambda (handler) → S3  (image blobs)
 
 ## Prerequisites
 
-- Python 3.7+
+- **Python 3.9+** for local development (the pinned test dependencies — `moto 5.x`, `pytest 9.x` — require it). Verified on 3.11 and 3.14.
+- **Lambda runtime**: `python3.11` (set in `template.yaml`). Keep handler code compatible with whatever runtime you deploy to.
 - Docker + Docker Compose (for LocalStack)
-- [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html) (optional, for local Lambda invocation)
+- [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html) (optional, only needed for `sam build` / `sam deploy` against real AWS)
+- AWS CLI (for the `bootstrap.sh` script that creates the LocalStack bucket + table)
+
+Pinned versions live in `requirements.txt` (runtime) and `requirements-dev.txt` (tests + local dev). The pins are exact (`==`) — bump them deliberately when you want to upgrade.
 
 ## Quick Start (Local with LocalStack)
 
@@ -44,7 +48,7 @@ AWS_REGION=us-east-1 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test \
 .venv/bin/python scripts/local_server.py
 ```
 
-The handlers are now reachable at `http://localhost:8080/images`.
+The handlers are now reachable at `http://localhost:8080/images`. After uploading one image, you can open `http://localhost:8080/images/<image_id>/view` directly in a browser tab to see it.
 
 ### Try it from Postman
 
@@ -208,6 +212,46 @@ curl -o downloaded.jpg "$(curl -s "$BASE_URL/images/<id>" | jq -r '.download_url
 
 ---
 
+### GET /images/{image_id}/view — Stream image bytes
+
+Returns the raw image bytes with the original `Content-Type`. Unlike `GET /images/{image_id}` (which hands back a presigned S3 URL), this endpoint streams the bytes through the Lambda so it works directly in a browser tab or Postman's response preview without a second hop.
+
+**Query parameters:**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `download` | `1` / `true` / `yes` | Forces `Content-Disposition: attachment` so browsers prompt to save the file. Omit for inline display. |
+
+**Response 200** — body is the binary image; key headers:
+
+| Header | Example | Notes |
+|--------|---------|-------|
+| `Content-Type` | `image/png` | Copied from the metadata stored at upload time. |
+| `Content-Length` | `204800` | Byte length of the image. |
+| `Content-Disposition` | `inline; filename="sunset.jpg"` | Becomes `attachment; ...` when `download=1`. |
+| `Cache-Control` | `private, max-age=3600` | Per-client cache hint. |
+
+> **API Gateway note**: this handler returns `isBase64Encoded: true` so API Gateway un-base64s the body before sending it on the wire. The SAM template (`template.yaml`) already sets `BinaryMediaTypes: ["image/*"]`, which is the trigger that turns this on.
+
+**Response 404:**
+```json
+{ "error": "Image '550e8400-...' not found" }
+```
+
+**Examples:**
+```bash
+# Inline view — open in a browser tab:
+#   http://localhost:8080/images/<image_id>/view
+curl -o received.png "$BASE_URL/images/550e8400-e29b-41d4-a716-446655440000/view"
+
+# Force download (Content-Disposition: attachment):
+curl -OJ "$BASE_URL/images/550e8400-e29b-41d4-a716-446655440000/view?download=1"
+```
+
+In Postman: the response renders as an image in the **Preview** tab. To save it to disk, use **Save Response → Save to file** in the response pane.
+
+---
+
 ### DELETE /images/{image_id} — Delete image
 
 Removes image metadata from DynamoDB first, then deletes the object from S3.
@@ -246,16 +290,18 @@ image-service/
 │   │   ├── upload.py        # POST /images
 │   │   ├── list_images.py   # GET /images
 │   │   ├── get_image.py     # GET /images/{image_id}
+│   │   ├── view_image.py    # GET /images/{image_id}/view
 │   │   └── delete_image.py  # DELETE /images/{image_id}
 │   └── utils/
 │       ├── aws_clients.py   # boto3 client factories
 │       ├── validators.py    # magic-bytes + field validation
 │       └── json_encoder.py  # Decimal-safe JSON encoder
-├── tests/                   # 35 moto-backed unit tests
+├── tests/                   # 42 moto-backed unit tests
 │   ├── conftest.py          # moto fixtures (function-scoped)
 │   ├── test_upload.py
 │   ├── test_list_images.py
 │   ├── test_get_image.py
+│   ├── test_view_image.py
 │   └── test_delete_image.py
 ├── scripts/
 │   ├── bootstrap.sh         # create S3 bucket + DynamoDB table in LocalStack
@@ -276,3 +322,4 @@ image-service/
 - **Delete ordering**: DynamoDB item is removed first, so no new presigned URLs can be generated for a deleted image. If S3 deletion then fails, the object is orphaned but not discoverable; an S3 lifecycle rule on the `images/` prefix provides a safety net.
 - **Pagination**: the list endpoint accepts a `last_key` token and respects DynamoDB's `LastEvaluatedKey` to handle tables larger than a single 1 MB scan page.
 - **Decimal serialization**: DynamoDB returns numeric values as `decimal.Decimal`; all responses pass through `DecimalEncoder` to produce standard JSON integers/floats.
+- **Binary response from Lambda**: `view_image.handler` returns `{"body": <b64>, "isBase64Encoded": true, "headers": {"Content-Type": "image/png", ...}}`. API Gateway needs `BinaryMediaTypes: ["image/*"]` (set in `template.yaml`) to detect this and write raw bytes on the wire. The local HTTP shim (`scripts/local_server.py`) mirrors the same convention so the dev path matches prod.

@@ -1,4 +1,6 @@
+# Test + local-dev dependencies. Pinned to the versions the 42-test suite
+# currently passes against on Python 3.9–3.14.
 -r requirements.txt
-pytest>=7.0.0
-pytest-cov>=4.0.0
-moto[s3,dynamodb]>=4.2.0
+pytest==9.0.3
+pytest-cov==7.1.0
+moto[s3,dynamodb]==5.2.1
