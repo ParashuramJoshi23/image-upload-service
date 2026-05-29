@@ -170,6 +170,58 @@
       }
     },
     {
+      "name": "GET /images/{image_id}/view — render image inline",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('Content-Type is image/*', () => pm.expect(pm.response.headers.get('Content-Type')).to.match(/^image\\//));",
+              "pm.test('inline disposition', () => pm.expect(pm.response.headers.get('Content-Disposition') || '').to.include('inline'));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/images/{{image_id}}/view",
+          "host": ["{{base_url}}"],
+          "path": ["images", "{{image_id}}", "view"]
+        },
+        "description": "Streams the image bytes directly with the original Content-Type. Postman renders the image in the response preview; you can also open this URL in a browser tab to view it."
+      }
+    },
+    {
+      "name": "GET /images/{image_id}/view?download=1 — force download",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "pm.test('attachment disposition', () => pm.expect(pm.response.headers.get('Content-Disposition') || '').to.include('attachment'));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/images/{{image_id}}/view?download=1",
+          "host": ["{{base_url}}"],
+          "path": ["images", "{{image_id}}", "view"],
+          "query": [{ "key": "download", "value": "1" }]
+        },
+        "description": "Same endpoint, but Content-Disposition: attachment triggers a download dialog in browsers. In Postman, click 'Save Response → Save to file' to write the bytes to disk."
+      }
+    },
+    {
       "name": "GET /images/missing-id (404)",
       "event": [
         {

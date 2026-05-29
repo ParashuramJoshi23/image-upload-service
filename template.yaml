@@ -101,6 +101,24 @@ Resources:
             Method: GET
             RestApiId: !Ref ImageApi
 
+  ViewImageFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: handlers/view_image.handler
+      Description: Stream image bytes directly (inline view or forced download)
+      Policies:
+        - S3ReadPolicy:
+            BucketName: !Ref ImageBucket
+        - DynamoDBReadPolicy:
+            TableName: !Ref ImageMetadataTable
+      Events:
+        Api:
+          Type: Api
+          Properties:
+            Path: /images/{image_id}/view
+            Method: GET
+            RestApiId: !Ref ImageApi
+
   DeleteImageFunction:
     Type: AWS::Serverless::Function
     Properties:

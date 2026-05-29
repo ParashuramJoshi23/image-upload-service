@@ -14,6 +14,7 @@ Client → API Gateway → Lambda (handler) → S3  (image blobs)
 | POST | `/images` | `upload.handler` | Upload image with metadata |
 | GET | `/images` | `list_images.handler` | List images (filterable) |
 | GET | `/images/{image_id}` | `get_image.handler` | Get metadata + presigned URL |
+| GET | `/images/{image_id}/view` | `view_image.handler` | Stream raw image bytes (inline; `?download=1` to force-download) |
 | DELETE | `/images/{image_id}` | `delete_image.handler` | Delete image |
 
 ## Prerequisites

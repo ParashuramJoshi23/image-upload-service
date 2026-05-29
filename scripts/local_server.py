@@ -9,6 +9,7 @@ Run:
 
 Then POST/GET/DELETE against http://localhost:8080/images[/...].
 """
+import base64
 import json
 import os
 import re
@@ -19,16 +20,18 @@ from urllib.parse import urlsplit, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "src"))
 
-from handlers import upload, list_images, get_image, delete_image  # noqa: E402
+from handlers import upload, list_images, get_image, delete_image, view_image  # noqa: E402
 
 PORT = int(os.environ.get("PORT", "8080"))
 
-# (method, path_regex) -> (handler, path_param_name|None)
+# Routes are tried in order — view_image is listed before get_image so the
+# longer path matches first.
 ROUTES = [
-    ("POST",   re.compile(r"^/images/?$"),               upload.handler,       None),
-    ("GET",    re.compile(r"^/images/?$"),               list_images.handler,  None),
-    ("GET",    re.compile(r"^/images/(?P<image_id>[^/]+)/?$"),    get_image.handler,    "image_id"),
-    ("DELETE", re.compile(r"^/images/(?P<image_id>[^/]+)/?$"),    delete_image.handler, "image_id"),
+    ("POST",   re.compile(r"^/images/?$"),                                upload.handler),
+    ("GET",    re.compile(r"^/images/?$"),                                list_images.handler),
+    ("GET",    re.compile(r"^/images/(?P<image_id>[^/]+)/view/?$"),       view_image.handler),
+    ("GET",    re.compile(r"^/images/(?P<image_id>[^/]+)/?$"),            get_image.handler),
+    ("DELETE", re.compile(r"^/images/(?P<image_id>[^/]+)/?$"),            delete_image.handler),
 ]
 
 
@@ -38,7 +41,7 @@ class Shim(BaseHTTPRequestHandler):
 
     def _dispatch(self):
         parts = urlsplit(self.path)
-        for method, rx, fn, _ in ROUTES:
+        for method, rx, fn in ROUTES:
             if method != self.command:
                 continue
             m = rx.match(parts.path)
@@ -62,10 +65,18 @@ class Shim(BaseHTTPRequestHandler):
 
     def _respond(self):
         resp = self._dispatch()
+        raw = resp.get("body") or ""
+        if resp.get("isBase64Encoded"):
+            body = base64.b64decode(raw)
+        else:
+            body = raw.encode() if isinstance(raw, str) else raw
         self.send_response(resp["statusCode"])
+        # Drop any Content-Length the handler set — we re-compute the true byte
+        # length here after decoding.
         for k, v in (resp.get("headers") or {}).items():
+            if k.lower() == "content-length":
+                continue
             self.send_header(k, v)
-        body = (resp.get("body") or "").encode()
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
