@@ -1,0 +1,242 @@
+{
+  "info": {
+    "name": "image-service",
+    "description": "End-to-end requests for the image-service Lambda handlers, hitting the local HTTP shim (scripts/local_server.py) which forwards to handlers backed by LocalStack S3 + DynamoDB.\n\nUsage:\n  1. docker-compose up -d\n  2. Bootstrap bucket + table (see README)\n  3. .venv/bin/python scripts/local_server.py\n  4. Set the `base_url` collection variable (default http://localhost:8080) and run requests in order — the upload writes `image_id` into a collection variable used by Get / Delete.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8080" },
+    { "key": "image_id", "value": "" },
+    {
+      "key": "sample_png_b64",
+      "value": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEUlEQVR4nGP4z8DwH4QZYAwAR8oH+WdZbrcAAAAASUVORK5CYII=",
+      "description": "A 74-byte 2x2 red PNG, base64-encoded. Lets you POST /images immediately without producing your own image."
+    }
+  ],
+  "item": [
+    {
+      "name": "POST /images — upload",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('201 Created', () => pm.response.to.have.status(201));",
+              "const body = pm.response.json();",
+              "pm.test('returns image_id', () => pm.expect(body.image_id).to.be.a('string'));",
+              "pm.collectionVariables.set('image_id', body.image_id);",
+              "console.log('saved image_id =', body.image_id);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{base_url}}/images", "host": ["{{base_url}}"], "path": ["images"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"filename\": \"sample.png\",\n  \"description\": \"red 2x2 pixel test image\",\n  \"tags\": [\"smoke\", \"red\"],\n  \"uploader\": \"postman@example.com\",\n  \"image\": \"{{sample_png_b64}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        }
+      }
+    },
+    {
+      "name": "POST /images — invalid (missing image)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('400 Bad Request', () => pm.response.to.have.status(400));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": { "raw": "{{base_url}}/images", "host": ["{{base_url}}"], "path": ["images"] },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"filename\": \"sample.png\"\n}",
+          "options": { "raw": { "language": "json" } }
+        }
+      }
+    },
+    {
+      "name": "GET /images — list all",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": { "raw": "{{base_url}}/images", "host": ["{{base_url}}"], "path": ["images"] }
+      }
+    },
+    {
+      "name": "GET /images?tag=smoke",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/images?tag=smoke",
+          "host": ["{{base_url}}"],
+          "path": ["images"],
+          "query": [{ "key": "tag", "value": "smoke" }]
+        }
+      }
+    },
+    {
+      "name": "GET /images?uploader=postman@example.com",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/images?uploader=postman@example.com",
+          "host": ["{{base_url}}"],
+          "path": ["images"],
+          "query": [{ "key": "uploader", "value": "postman@example.com" }]
+        }
+      }
+    },
+    {
+      "name": "GET /images?date_from=2026-01-01&date_to=2026-12-31",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/images?date_from=2026-01-01&date_to=2026-12-31",
+          "host": ["{{base_url}}"],
+          "path": ["images"],
+          "query": [
+            { "key": "date_from", "value": "2026-01-01" },
+            { "key": "date_to",   "value": "2026-12-31" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "GET /images?limit=1 (paginated)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const body = pm.response.json();",
+              "if (body.next_key) {",
+              "  pm.collectionVariables.set('next_key', body.next_key);",
+              "  console.log('next_key =', body.next_key);",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/images?limit=1",
+          "host": ["{{base_url}}"],
+          "path": ["images"],
+          "query": [{ "key": "limit", "value": "1" }]
+        }
+      }
+    },
+    {
+      "name": "GET /images/{image_id} — get metadata + presigned URL",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "pm.test('has download_url', () => pm.expect(body.download_url).to.include('http'));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/images/{{image_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["images", "{{image_id}}"]
+        }
+      }
+    },
+    {
+      "name": "GET /images/missing-id (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/images/does-not-exist",
+          "host": ["{{base_url}}"],
+          "path": ["images", "does-not-exist"]
+        }
+      }
+    },
+    {
+      "name": "DELETE /images/{image_id}",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200 OK', () => pm.response.to.have.status(200));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/images/{{image_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["images", "{{image_id}}"]
+        }
+      }
+    },
+    {
+      "name": "DELETE /images/{image_id} — second time (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/images/{{image_id}}",
+          "host": ["{{base_url}}"],
+          "path": ["images", "{{image_id}}"]
+        }
+      }
+    }
+  ]
+}
